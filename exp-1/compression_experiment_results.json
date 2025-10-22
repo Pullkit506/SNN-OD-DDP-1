@@ -1,0 +1,72 @@
+[
+  {
+    "compression_ratio": 1.0,
+    "frames_processed": 100,
+    "avg_detections_per_frame": 1.0857142857142856,
+    "avg_confidence": 0.6527424744197301,
+    "max_confidence": 0.6593301364353725,
+    "snn_stats": {
+      "compression_ratio": 1.0,
+      "avg_sparsity": 0.0,
+      "avg_spike_count": 0,
+      "compressed_channels": 512,
+      "original_channels": 512
+    }
+  },
+  {
+    "compression_ratio": 0.75,
+    "frames_processed": 100,
+    "avg_detections_per_frame": 1.0909090909090908,
+    "avg_confidence": 0.6778297478502447,
+    "max_confidence": 0.685092935959498,
+    "snn_stats": {
+      "compression_ratio": 0.75,
+      "avg_sparsity": 0.9971994980748076,
+      "avg_spike_count": 1313.6237623762377,
+      "compressed_channels": 384,
+      "original_channels": 512
+    }
+  },
+  {
+    "compression_ratio": 0.5,
+    "frames_processed": 100,
+    "avg_detections_per_frame": 1.0909090909090908,
+    "avg_confidence": 0.6753864992748607,
+    "max_confidence": 0.6817566409255519,
+    "snn_stats": {
+      "compression_ratio": 0.5,
+      "avg_sparsity": 0.9967029767429869,
+      "avg_spike_count": 1029.7722772277227,
+      "compressed_channels": 256,
+      "original_channels": 512
+    }
+  },
+  {
+    "compression_ratio": 0.25,
+    "frames_processed": 100,
+    "avg_detections_per_frame": 1.121212121212121,
+    "avg_confidence": 0.6771684307040591,
+    "max_confidence": 0.685256274360599,
+    "snn_stats": {
+      "compression_ratio": 0.25,
+      "avg_sparsity": 0.9965736128300331,
+      "avg_spike_count": 538.950495049505,
+      "compressed_channels": 128,
+      "original_channels": 512
+    }
+  },
+  {
+    "compression_ratio": 0.0,
+    "frames_processed": 100,
+    "avg_detections_per_frame": 1.0909090909090908,
+    "avg_confidence": 0.6756815991618417,
+    "max_confidence": 0.6823619595079711,
+    "snn_stats": {
+      "compression_ratio": 0.0,
+      "avg_sparsity": 0.9952826938943906,
+      "avg_spike_count": 183.30693069306932,
+      "compressed_channels": 32,
+      "original_channels": 512
+    }
+  }
+]
