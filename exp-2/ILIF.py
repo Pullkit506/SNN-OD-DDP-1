@@ -31,7 +31,8 @@ class ILIFNode(nn.Module):
         detach_reset: bool = False,
         step_mode: str = 's',
         backend: str = 'torch',
-        store_v_seq: bool = False
+        store_v_seq: bool = False,
+        expand_temporal: bool = True  # NEW: Enable temporal expansion in inference
     ):
         """
         :param tau: membrane time constant (τ)
@@ -75,6 +76,12 @@ class ILIFNode(nn.Module):
         self.register_buffer('v', torch.tensor(0. if v_reset is None else v_reset))
         if store_v_seq:
             self.v_seq = None
+
+        
+        self.expand_temporal = expand_temporal
+        
+        # Buffer to accumulate binary spikes during inference
+        self.binary_spike_buffer = []
     
     def extra_repr(self):
         return (f'tau={self.tau}, decay={self.decay}, v_threshold={self.v_threshold}, '
@@ -123,12 +130,23 @@ class ILIFNode(nn.Module):
             # print("Before STE (integer): ", spike_int.item())
             # print("After STE (with gradient): ", spike.item())
             # print("Soft spike (for gradient): ", spike_soft.item())
+            return spike
             
         else:
-            # Binary spikes at inference
-            spike = (self.v >= self.v_threshold).float()
+            # Inference mode: expand integer spikes into binary sequence
+            if not self.expand_temporal:
+                # Simple binary spike (old behavior)
+                spike = (self.v >= self.v_threshold).float()
+                return spike
+            else:
+                # Expanded binary spikes - return the integer value
+                # The expansion happens in multi_step_forward_expanded()
+                spike_int = torch.clamp(torch.round(self.v), 0, self.d_max)
+                return spike_int
+
+
         
-        return spike
+        
     
     def neuronal_reset(self, spike: torch.Tensor):
         """
@@ -276,6 +294,51 @@ class ILIFNode(nn.Module):
             v_seq[t] = v
         
         return spike_seq, v, v_seq
+
+
+
+    def multi_step_forward_expanded(self, x_seq: torch.Tensor):
+        """
+        Alternative implementation: simpler expansion logic
+        
+        For each timestep with spike value k, generate k consecutive binary spikes
+        """
+        if self.train_mode or not self.expand_temporal:
+            return self.multi_step_forward(x_seq)
+        
+        self.v_float_to_tensor(x_seq[0])
+        
+        T = x_seq.shape[0]
+        binary_spike_list = []
+        
+        for t in range(T):
+            # Charge
+            self.v = self.v + x_seq[t]
+            
+            # Fire (integer spike)
+            spike_int = torch.clamp(torch.round(self.v), 0, self.d_max)
+            
+            # Reset
+            self.v = (self.v - spike_int) * self.decay
+            
+            # Expand each neuron's spike into binary sequence
+            # Get max spike value to determine how many frames to generate
+            max_spike = int(spike_int.max().item())
+            
+            if max_spike == 0:
+                # No spikes - add single zero frame
+                binary_spike_list.append(torch.zeros_like(spike_int))
+            else:
+                # Generate binary spikes for each spike level
+                for level in range(1, max_spike + 1):
+                    binary_frame = (spike_int >= level).float()
+                    binary_spike_list.append(binary_frame)
+        
+        # Stack all binary spike frames
+        if len(binary_spike_list) == 0:
+            return torch.zeros(1, *x_seq.shape[1:], device=x_seq.device)
+        
+        return torch.stack(binary_spike_list, dim=0)
     
     def multi_step_forward(self, x_seq: torch.Tensor):
         """
@@ -328,15 +391,16 @@ class ILIFNode(nn.Module):
     
     def forward(self, x: torch.Tensor):
         """
-        Forward propagation
-        
-        :param x: input tensor
-        :return: output spike tensor
+        Forward propagation with optional temporal expansion
         """
         if self.step_mode == 's':
             return self.single_step_forward(x)
         elif self.step_mode == 'm':
-            return self.multi_step_forward(x)
+            # Use expanded version during inference
+            if not self.train_mode and self.expand_temporal:
+                return self.multi_step_forward_expanded(x)
+            else:
+                return self.multi_step_forward(x)
         else:
             raise ValueError(f"Unsupported step_mode: {self.step_mode}")
     
@@ -364,18 +428,21 @@ if __name__ == "__main__":
     num_timesteps = 15
     neuron_train = ILIFNode(
         tau=2.0,
-        decay=0.85,  # Very low decay to accumulate charge
+        decay=0.85,
         d_max=7,
         train_mode=True,
-        step_mode='s'
+        step_mode='m',
+        expand_temporal=False  # No expansion in training
     )
     
+    # Inference mode neuron with expansion
     neuron_infer = ILIFNode(
         tau=2.0,
         decay=0.85,
         d_max=7,
         train_mode=False,
-        step_mode='s'
+        step_mode='m',
+        expand_temporal=True  # Enable temporal expansion
     )
     
     # Create input sequence designed to produce spike=2
@@ -393,55 +460,51 @@ if __name__ == "__main__":
     inputs[10] = 0.2
     inputs[11] = 2.5
     
-    # Collect training spikes
-    train_spikes = []
-    train_membrane = []
+    print(f"\nInput sequence: {inputs.squeeze().tolist()}")
     
-    print("\nTraining Mode:")
-    print(f"{'Step':<6} {'Input':<10} {'V_before':<12} {'V_after':<12} {'Spike':<6}")
-    print("-"*70)
-    
-    for t in range(num_timesteps):
-        v_before = neuron_train.v.item()
-        spike = neuron_train(inputs[t:t+1])
-        v_after = neuron_train.v.item()
-        
-        train_spikes.append(spike.item())
-        train_membrane.append(v_after)
-        
-        print(f"{t:<6} {inputs[t].item():<10.2f} {v_before:<12.4f} {v_after:<12.4f} {int(spike.item()):<6}")
-    
+    # Training mode
+    train_spikes = neuron_train(inputs)
     neuron_train.reset()
     
-    # Collect inference spikes
-    infer_spikes = []
-    for t in range(num_timesteps):
-        spike = neuron_infer(inputs[t:t+1])
-        infer_spikes.append(spike.item())
-    
+    # Inference mode with expansion
+    infer_spikes_expanded = neuron_infer(inputs)
     neuron_infer.reset()
-    
-    # Convert to binary
-    binary_from_train = []
-    for spike_val in train_spikes:
-        spike_val = int(spike_val)
-        if spike_val == 0:
-            binary_from_train.extend([0])
-        elif spike_val == 1:
-            binary_from_train.extend([1])
-        elif spike_val == 2:
-            binary_from_train.extend([1, 1])
     
     # Print results
     print("\n" + "="*70)
     print("Results:")
     print("="*70)
-    train_str = '[' + ', '.join([str(int(s)) for s in train_spikes]) + ']'
-    binary_str = '[' + ', '.join([str(int(s)) for s in binary_from_train]) + ']'
-    print(f"Training (Integer): {train_str}")
-    print(f"Inference (Binary):  {binary_str}")
-    print(f"\nSpike Statistics:")
-    print(f"  - Spike=0: {train_spikes.count(0)} times")
-    print(f"  - Spike=1: {sum(1 for s in train_spikes if 0 < s < 2)} times")
-    print(f"  - Spike=2: {sum(1 for s in train_spikes if s >= 2)} times")
+    
+    train_spike_values = train_spikes.squeeze().tolist()
+    train_str = '[' + ', '.join([str(int(s)) for s in train_spike_values]) + ']'
+    print(f"Training (Integer, T={len(train_spike_values)}): {train_str}")
+    
+    infer_spike_values = infer_spikes_expanded.squeeze().tolist()
+    infer_str = '[' + ', '.join([str(int(s)) for s in infer_spike_values]) + ']'
+    print(f"Inference (Binary Expanded, T={len(infer_spike_values)}): {infer_str}")
+    
+    print(f"\nTemporal dimension change: T={len(train_spike_values)} → T={len(infer_spike_values)}")
     print("="*70)
+    
+    # Visualization
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 6))
+    
+    # Training spikes
+    ax1.stem(range(len(train_spike_values)), train_spike_values, basefmt=' ')
+    ax1.set_title('Training: Integer Spikes')
+    ax1.set_xlabel('Timestep')
+    ax1.set_ylabel('Spike Value')
+    ax1.set_ylim(-0.5, 2.5)
+    ax1.grid(True, alpha=0.3)
+    
+    # Inference spikes (expanded)
+    ax2.stem(range(len(infer_spike_values)), infer_spike_values, basefmt=' ')
+    ax2.set_title('Inference: Binary Spikes (Temporally Expanded)')
+    ax2.set_xlabel('Timestep')
+    ax2.set_ylabel('Spike Value')
+    ax2.set_ylim(-0.5, 1.5)
+    ax2.grid(True, alpha=0.3)
+    
+    plt.tight_layout()
+    plt.savefig('ilif_temporal_expansion.png', dpi=150)
+    print("\nVisualization saved to 'ilif_temporal_expansion.png'")
