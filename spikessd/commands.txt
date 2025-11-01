@@ -1,0 +1,23 @@
+# Train + Test
+nohup python object_detection.py -num_workers 4 -limit_train_batches 0.5 -limit_val_batches 0.75 -path /home/ashutosh/pulkit/yolo/Gen1/detection_dataset_duration_60s_ratio_1.0 -test -save_ckpt -backbone mdsresnet-18 -b 32 -augmentation -fusion -decode spiking > logs/spike-S-LIF.log 2>&1 & 
+
+
+ps -p 203599 -o pid,ppid,cmd,%mem,%cpu,state
+
+
+# Test
+nohup python object_detection.py -path /home/ashutosh/pulkit/yolo/Gen1/detection_dataset_duration_60s_ratio_1.0 -num_workers 4 -test -save_ckpt -backbone mdsresnet-18 -b 32 -augmentation -fusion -decode spiking -pretrained gen1-epoch=17-val_loss=0.1940.ckpt -no_train > logs/spike-S-LIF_test.log 2>&1 & 
+
+
+
+AILIF
+
+train 
+
+nohup python object_detection.py -num_workers 4 -limit_train_batches 0.5 -limit_val_batches 0.75 -path /home/ashutosh/pulkit/yolo/Gen1/detection_dataset_duration_60s_ratio_1.0 -neuron AILIF -save_ckpt -backbone mdsresnet-18 -b 32 -augmentation -fusion -decode spiking > logs/spike-S-AILIF.log 2>&1 & 
+
+
+test 
+
+
+nohup python object_detection.py -path /home/ashutosh/pulkit/yolo/Gen1/detection_dataset_duration_60s_ratio_1.0 -num_workers 4 -test -save_ckpt -neuron AILIF -backbone mdsresnet-18 -b 32 -augmentation -fusion -decode spiking -pretrained gen1-epoch=19-val_loss=0.1928.ckpt -no_train > logs/spike-S-AILIF_test.log 2>&1 &
